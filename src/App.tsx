@@ -32,6 +32,8 @@ import { IntroSplash } from './components/IntroSplash';
 import { LeaderboardView } from './components/LeaderboardView';
 import { LearnView } from './components/LearnView';
 import { LobbyView } from './components/LobbyView';
+import { OfflineIndicator } from './components/OfflineIndicator';
+import { PWAInstallButton } from './components/PWAInstallButton';
 import { PlayView } from './components/PlayView';
 import { ProfileModal } from './components/ProfileModal';
 import { PuzzlesView } from './components/PuzzlesView';
@@ -1740,22 +1742,25 @@ export default function App() {
             ))}
           </nav>
 
-          <button
-            type="button"
-            onClick={() => setProfileModalOpen(true)}
-            className="flex items-center gap-2.5 px-3.5 py-1.5 rounded-xl bg-[#11161c] hover:bg-[#182029] border border-[#24303d] transition whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <span className="text-base leading-none">{profile.avatar}</span>
-            <span className="text-xs font-semibold text-white max-w-[120px] truncate hidden sm:inline">
-              {profile.loggedIn ? profile.username : 'Sign In'}
-            </span>
-            {profile.loggedIn && (
-              <span className="font-mono tabular-nums text-xs text-[#c9a45c] hidden sm:inline">
-                {profile.isAdmin ? 'Admin' : `${profile.elo}`}
+          <div className="flex items-center gap-2.5 shrink-0">
+            <PWAInstallButton />
+            <button
+              type="button"
+              onClick={() => setProfileModalOpen(true)}
+              className="flex items-center gap-2.5 px-3.5 py-1.5 rounded-xl bg-[#11161c] hover:bg-[#182029] border border-[#24303d] transition whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <span className="text-base leading-none">{profile.avatar}</span>
+              <span className="text-xs font-semibold text-white max-w-[120px] truncate hidden sm:inline">
+                {profile.loggedIn ? profile.username : 'Sign In'}
               </span>
-            )}
-            <SlidersHorizontal className="w-3.5 h-3.5 text-slate-400" />
-          </button>
+              {profile.loggedIn && (
+                <span className="font-mono tabular-nums text-xs text-[#c9a45c] hidden sm:inline">
+                  {profile.isAdmin ? 'Admin' : `${profile.elo}`}
+                </span>
+              )}
+              <SlidersHorizontal className="w-3.5 h-3.5 text-slate-400" />
+            </button>
+          </div>
         </div>
       </header>
 
@@ -2170,6 +2175,8 @@ export default function App() {
           toast('Saved local accounts and preferences reset.', 'info');
         }}
       />
+
+      <OfflineIndicator />
 
       {/* Toast Notifications */}
       <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm pointer-events-none">
