@@ -1,0 +1,484 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --font-display: "Playfair Display", Georgia, serif;
+
+  --color-obsidian-950: #090c0f;
+  --color-obsidian-900: #11161c;
+  --color-obsidian-800: #182029;
+  --color-obsidian-700: #24303d;
+
+  --color-gold-300: #e6cd8d;
+  --color-gold-400: #c9a45c;
+  --color-gold-500: #a8843f;
+
+  --color-club-300: #6ee7b7;
+  --color-club-400: #34d399;
+  --color-club-500: #1c6b4a;
+  --color-club-600: #16553b;
+
+  --color-sapphire-300: #7cb8eb;
+  --color-sapphire-400: #4c8ec4;
+  --color-sapphire-500: #275782;
+}
+
+:root {
+  color-scheme: dark;
+  --sq-light: #efe9da;
+  --sq-dark: #2c5d47;
+  --sq-last-light: #e6cd8d;
+  --sq-last-dark: #9c7a38;
+  --sc-gold: #c9a45c;
+  --sc-emerald: #1c6b4a;
+  --sc-blue: #275782;
+}
+
+html,
+body {
+  overflow-x: hidden;
+  font-family: "Plus Jakarta Sans", system-ui, sans-serif;
+  background-color: #090c0f;
+  color: #f1f5f9;
+}
+
+.font-royal {
+  font-family: "Playfair Display", Georgia, serif;
+}
+
+.sq-light {
+  background-color: var(--sq-light);
+}
+.sq-dark {
+  background-color: var(--sq-dark);
+}
+.sq-last-light {
+  background-color: var(--sq-last-light);
+}
+.sq-last-dark {
+  background-color: var(--sq-last-dark);
+}
+.sq-premove {
+  box-shadow: inset 0 0 0 999px rgba(39, 87, 130, 0.42);
+}
+.sq-premove-target {
+  box-shadow: inset 0 0 0 999px rgba(201, 164, 92, 0.45);
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #090c0f;
+}
+::-webkit-scrollbar-thumb {
+  background: #24303d;
+  border-radius: 9999px;
+}
+
+.chess-piece {
+  user-select: none;
+  -webkit-user-select: none;
+  transition: transform 0.14s cubic-bezier(0.16, 1, 0.3, 1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 82%;
+  height: 82%;
+  line-height: 1;
+}
+.square-hover:hover .chess-piece {
+  transform: scale(1.06);
+}
+
+.legal-dot {
+  width: 28%;
+  height: 28%;
+  background-color: rgba(9, 12, 15, 0.32);
+  border-radius: 50%;
+  pointer-events: none;
+}
+.legal-capture {
+  width: 84%;
+  height: 84%;
+  border: 4px solid rgba(9, 12, 15, 0.38);
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+@keyframes fadeSlideUp {
+  0% {
+    transform: translateY(8px);
+    opacity: 0;
+  }
+  100% {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+.animate-panel {
+  animation: fadeSlideUp 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+:focus-visible {
+  outline: 2px solid #c9a45c;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Majestic animated collage intro */
+.gta-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  display: grid;
+  gap: 6px;
+  padding: 6px;
+  background: #050709;
+  grid-template-columns: repeat(4, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  overflow: hidden;
+}
+.gta-tile {
+  position: relative;
+  overflow: hidden;
+  container-type: size;
+  background: #0b1016;
+}
+.gta-tile:nth-child(1) {
+  grid-column: span 2;
+  grid-row: span 2;
+}
+@media (max-width: 640px) {
+  .gta-bg {
+    grid-template-columns: repeat(2, 1fr);
+    grid-template-rows: repeat(4, 1fr);
+  }
+  .gta-tile:nth-child(n + 6) {
+    display: none;
+  }
+}
+.gta-scene {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(160deg, var(--a), var(--b));
+  animation: gtaWipe0 0.55s cubic-bezier(0.7, 0, 0.2, 1) both, gtaPan 6s linear both;
+}
+.gta-scene[data-d="1"] {
+  animation-name: gtaWipe1, gtaPan;
+}
+.gta-scene[data-d="2"] {
+  animation-name: gtaWipe2, gtaPan;
+}
+.gta-scene[data-d="3"] {
+  animation-name: gtaWipe3, gtaPan;
+}
+.gta-scene::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(rgba(0, 0, 0, 0.28) 1.2px, transparent 1.6px) 0 0 / 7px 7px;
+  mix-blend-mode: multiply;
+}
+.gta-scene::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    115deg,
+    transparent 0 22px,
+    rgba(255, 255, 255, 0.04) 22px 44px
+  );
+}
+@keyframes gtaWipe0 {
+  from {
+    clip-path: inset(0 0 0 100%);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+@keyframes gtaWipe1 {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+@keyframes gtaWipe2 {
+  from {
+    clip-path: inset(100% 0 0 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+@keyframes gtaWipe3 {
+  from {
+    clip-path: inset(0 0 100% 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+@keyframes gtaPan {
+  from {
+    transform: scale(1.22) translate(3%, 2%);
+  }
+  to {
+    transform: scale(1) translate(0, 0);
+  }
+}
+.gta-glyph {
+  position: relative;
+  z-index: 1;
+  font-size: 62cqmin;
+  line-height: 1;
+  color: #e6cd8d;
+  -webkit-text-stroke: max(2px, 1.2cqmin) #050709;
+  text-shadow: 2cqmin 2cqmin 0 rgba(0, 0, 0, 0.55);
+  font-family: "Segoe UI Symbol", "Noto Sans Symbols 2", "Apple Symbols", serif;
+}
+.gta-cap {
+  position: absolute;
+  z-index: 2;
+  left: 0;
+  bottom: 7%;
+  padding: 0.5cqmin 3cqmin;
+  background: #090c0f;
+  color: #e6cd8d;
+  font: 900 6cqmin / 1.3 "Arial Black", Impact, sans-serif;
+  letter-spacing: 0.06em;
+  transform: skewX(-10deg);
+}
+.gta-big {
+  position: relative;
+  z-index: 1;
+  font: 900 24cqmin / 1 "Arial Black", Impact, sans-serif;
+  color: #e6cd8d;
+  -webkit-text-stroke: max(2px, 1cqmin) #050709;
+  text-shadow: 2cqmin 2cqmin 0 #050709;
+}
+.gta-board {
+  position: absolute;
+  left: -30%;
+  right: -30%;
+  bottom: -8%;
+  height: 85%;
+  background: repeating-conic-gradient(#efe9da 0 25%, #1c5a41 0 50%) 0 0 / 25% 25%;
+  transform: perspective(420px) rotateX(58deg);
+  border: 1.2cqmin solid #050709;
+  box-shadow: 0 -4cqmin 8cqmin rgba(0, 0, 0, 0.6);
+}
+.gta-logo {
+  position: relative;
+  z-index: 1;
+  transform: rotate(-7deg);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font: 900 18cqmin / 0.95 "Arial Black", Impact, sans-serif;
+  color: #f8fafc;
+  text-transform: uppercase;
+  -webkit-text-stroke: max(2px, 0.9cqmin) #050709;
+  text-shadow: 1.6cqmin 1.6cqmin 0 #050709;
+  padding: 3cqmin 5cqmin;
+  background: #142b23;
+  border: 1.2cqmin solid #c9a45c;
+  outline: 1.2cqmin solid #050709;
+}
+.gta-logo span:last-child {
+  color: #e6cd8d;
+}
+.gta-burst {
+  position: relative;
+  z-index: 1;
+  width: 82cqmin;
+  height: 82cqmin;
+  display: grid;
+  place-items: center;
+  background: #c9a45c;
+  clip-path: polygon(
+    50% 0,
+    61% 18%,
+    80% 9%,
+    78% 30%,
+    100% 35%,
+    84% 50%,
+    100% 65%,
+    78% 70%,
+    80% 91%,
+    61% 82%,
+    50% 100%,
+    39% 82%,
+    20% 91%,
+    22% 70%,
+    0 65%,
+    16% 50%,
+    0 35%,
+    22% 30%,
+    20% 9%,
+    39% 18%
+  );
+  transform: rotate(-8deg);
+}
+.gta-burst span {
+  font: 900 17cqmin / 1 "Arial Black", Impact, sans-serif;
+  color: #090c0f;
+  -webkit-text-stroke: max(1px, 0.4cqmin) #e6cd8d;
+  transform: rotate(8deg);
+}
+.gta-dim {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    rgba(9, 12, 15, 0.8),
+    rgba(9, 12, 15, 0.48) 45%,
+    rgba(9, 12, 15, 0.88)
+  );
+  transition: opacity 0.6s;
+}
+.gta-playing .gta-dim {
+  opacity: 0.2;
+}
+.gta-title {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  pointer-events: none;
+  color: #fff;
+  font-family: "Playfair Display", Georgia, serif;
+}
+.gta-t0 {
+  font-size: clamp(10px, 2vw, 15px);
+  font-family: "Plus Jakarta Sans", sans-serif;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  background: #090c0f;
+  color: #c9a45c;
+  padding: 6px 14px;
+  margin-bottom: 14px;
+  animation: gtaSlam 0.45s 14.1s both;
+}
+.gta-t1,
+.gta-t2 {
+  margin: 0;
+  line-height: 0.96;
+  text-transform: uppercase;
+  text-shadow: 0.5vw 0.5vw 0 #050709;
+}
+.gta-t1 {
+  font-size: clamp(36px, 10vw, 130px);
+  animation: gtaSlam 0.55s 14.35s both;
+}
+.gta-t2 {
+  font-size: clamp(46px, 14vw, 175px);
+  color: #e6cd8d;
+  animation: gtaSlam 0.55s 14.75s both;
+}
+.gta-credit {
+  margin-top: 22px;
+  font-family: "Plus Jakarta Sans", sans-serif;
+  font-size: clamp(12px, 1.8vw, 18px);
+  font-weight: 600;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  color: #e6cd8d;
+  background: rgba(9, 12, 15, 0.85);
+  border: 1px solid rgba(201, 164, 92, 0.55);
+  padding: 8px 20px;
+  animation: gtaFadeUp 0.7s 16.35s both;
+}
+.gta-skip {
+  position: absolute;
+  bottom: 15vh;
+  font: 600 12px "Plus Jakarta Sans", sans-serif;
+  letter-spacing: 0.2em;
+  opacity: 0.72;
+  animation: gtaSlam 0.4s 0.8s both;
+}
+.gta-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  height: 0;
+  background: #050709;
+  animation: gtaBar 0.5s forwards;
+}
+.gta-bar.top {
+  top: 0;
+}
+.gta-bar.bot {
+  bottom: 0;
+}
+.gta-flash {
+  position: fixed;
+  inset: 0;
+  background: #e6cd8d;
+  opacity: 0;
+  animation: gtaFlash 0.65s 14.35s;
+}
+@keyframes gtaBar {
+  to {
+    height: 12vh;
+  }
+}
+@keyframes gtaFlash {
+  0% {
+    opacity: 0.75;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes gtaSlam {
+  0% {
+    opacity: 0;
+    transform: scale(3.2);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes gtaFadeUp {
+  0% {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}

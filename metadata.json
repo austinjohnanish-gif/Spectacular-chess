@@ -1,0 +1,6 @@
+{
+  "name": "SPEC-tacular Chess",
+  "description": "School Chess Hub, Online Multiplayer, Bot Arena, 50 Tactical Puzzles, Academy Coaches, World Chess Daily, and 2027 SPEC Chess Olympics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

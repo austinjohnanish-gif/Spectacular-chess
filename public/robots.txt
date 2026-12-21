@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://spectacular-chess.ai.studio/sitemap.xml
