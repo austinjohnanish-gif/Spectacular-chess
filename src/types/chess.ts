@@ -1,6 +1,7 @@
 export type TabId =
   | 'lobby'
   | 'play'
+  | 'story'
   | 'learn'
   | 'arena'
   | 'puzzles'

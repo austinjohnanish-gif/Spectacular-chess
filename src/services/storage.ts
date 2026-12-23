@@ -17,6 +17,9 @@ export const STORAGE_KEYS = {
   tournaments: 'spec_v2_4_tournaments',
   clubTournaments: 'spectacular_club_tournaments_v1',
   bannedPlayers: 'spec_v2_4_banned_players',
+  storyByAccount: 'spectacular_story_progress_v1',
+  storyRealm: 'spectacular_story_realm_v2',
+  achievementMeta: 'spectacular_achievements_meta_v1',
 };
 
 export const DEFAULT_PROFILE: PlayerProfile = {
@@ -172,6 +175,37 @@ export function saveSolvedPuzzles(profile: PlayerProfile, solvedIds: number[]): 
     const mapObj = JSON.parse(localStorage.getItem(STORAGE_KEYS.puzzlesByAccount) || '{}');
     mapObj[getAccountKey(profile)] = cleaned;
     localStorage.setItem(STORAGE_KEYS.puzzlesByAccount, JSON.stringify(mapObj));
+  } catch {
+    // ignore
+  }
+}
+
+export function loadStoryProgress(profile: PlayerProfile): number[] {
+  try {
+    const mapObj = JSON.parse(localStorage.getItem(STORAGE_KEYS.storyByAccount) || '{}');
+    const key = getAccountKey(profile);
+    const entry = mapObj[key];
+    if (Array.isArray(entry)) {
+      return [...new Set(entry.map((n: unknown) => Number(n)).filter((n) => n >= 1 && n <= 18))];
+    }
+    if (profile.loggedIn && profile.username) {
+      const alt = mapObj[profile.username.toLowerCase().trim()];
+      if (Array.isArray(alt)) {
+        return [...new Set(alt.map((n: unknown) => Number(n)).filter((n) => n >= 1 && n <= 18))];
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return [];
+}
+
+export function saveStoryProgress(profile: PlayerProfile, completedIds: number[]): void {
+  try {
+    const cleaned = [...new Set(completedIds.map((n) => Number(n)).filter((n) => n >= 1 && n <= 18))];
+    const mapObj = JSON.parse(localStorage.getItem(STORAGE_KEYS.storyByAccount) || '{}');
+    mapObj[getAccountKey(profile)] = cleaned;
+    localStorage.setItem(STORAGE_KEYS.storyByAccount, JSON.stringify(mapObj));
   } catch {
     // ignore
   }

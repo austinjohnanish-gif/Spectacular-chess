@@ -22,6 +22,7 @@ import {
   GraduationCap,
   LayoutDashboard,
   Puzzle,
+  ScrollText,
   ShieldAlert,
   SlidersHorizontal,
   Trophy,
@@ -38,7 +39,18 @@ import { PlayView } from './components/PlayView';
 import { ProfileModal } from './components/ProfileModal';
 import { PuzzlesView } from './components/PuzzlesView';
 import { StaffView } from './components/StaffView';
+import { StoryView } from './components/StoryView';
 import { WatchView } from './components/WatchView';
+import {
+  DEFAULT_ACHIEVEMENT_META,
+  loadAchievementMeta,
+  saveAchievementMeta,
+  type AchievementMeta,
+} from './data/achievements';
+import {
+  loadRealmState,
+  type RealmSaveState,
+} from './data/storyCampaign';
 import { BOT_META, applyBoardThemeToDocument } from './data/themes';
 import { getFirebaseSession } from './services/firebase';
 import {
@@ -47,6 +59,7 @@ import {
   hydrateProfile,
   isPlayerBanned,
   loadSolvedPuzzles,
+  loadStoryProgress,
   persistProfile,
   readBannedPlayers,
   readClubTournaments,
@@ -55,6 +68,7 @@ import {
   readTournaments,
   sanitizeFirebaseKey,
   saveSolvedPuzzles,
+  saveStoryProgress,
   syncUserToLeaderboard,
   writeBannedPlayers,
   writeClubTournaments,
@@ -175,6 +189,13 @@ export default function App() {
   const [profile, setProfile] = useState<PlayerProfile>(() => hydrateProfile());
   const effectivePieceStyle = previewPieceStyle ?? profile.pieceStyle;
   const [solvedIds, setSolvedIds] = useState<number[]>(() => loadSolvedPuzzles(hydrateProfile()));
+  const [storyCompletedIds, setStoryCompletedIds] = useState<number[]>(() =>
+    loadStoryProgress(hydrateProfile()),
+  );
+  const [realmState, setRealmState] = useState<RealmSaveState>(() => loadRealmState());
+  const [achievementMeta, setAchievementMeta] = useState<AchievementMeta>(() =>
+    loadAchievementMeta(),
+  );
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>(() =>
     syncUserToLeaderboard(hydrateProfile()),
   );
@@ -306,24 +327,29 @@ export default function App() {
     }
   }, []);
 
-  const pushCloudAccount = useCallback((prof: PlayerProfile, solved: number[]) => {
-    if (!prof.loggedIn || prof.isAdmin || !fbRef.current) return;
-    const key = sanitizeFirebaseKey(prof.email || prof.username);
-    set(ref(fbRef.current.db, `playerProfiles/${key}`), {
-      username: prof.username,
-      email: prof.email || '',
-      homeroom: prof.homeroom || '',
-      avatar: prof.avatar,
-      theme: prof.theme,
-      pieceStyle: prof.pieceStyle,
-      legalDots: prof.legalDots,
-      soundFx: prof.soundFx,
-      premoves: prof.premoves,
-      elo: Number(prof.elo) || 1200,
-      solvedIds: [...new Set(solved)],
-      updatedAt: serverTimestamp(),
-    }).catch(() => undefined);
-  }, []);
+  const pushCloudAccount = useCallback(
+    (prof: PlayerProfile, solved: number[], storyCompleted?: number[]) => {
+      if (!prof.loggedIn || prof.isAdmin || !fbRef.current) return;
+      const key = sanitizeFirebaseKey(prof.email || prof.username);
+      const storyIds = storyCompleted ?? storyCompletedIdsRef.current;
+      set(ref(fbRef.current.db, `playerProfiles/${key}`), {
+        username: prof.username,
+        email: prof.email || '',
+        homeroom: prof.homeroom || '',
+        avatar: prof.avatar,
+        theme: prof.theme,
+        pieceStyle: prof.pieceStyle,
+        legalDots: prof.legalDots,
+        soundFx: prof.soundFx,
+        premoves: prof.premoves,
+        elo: Number(prof.elo) || 1200,
+        solvedIds: [...new Set(solved)],
+        storyCompletedIds: [...new Set(storyIds)],
+        updatedAt: serverTimestamp(),
+      }).catch(() => undefined);
+    },
+    [],
+  );
 
   const syncCloudTournament = useCallback((t: ClubTournament) => {
     if (!fbRef.current) return;
@@ -333,6 +359,8 @@ export default function App() {
 
   const solvedIdsRef = useRef(solvedIds);
   solvedIdsRef.current = solvedIds;
+  const storyCompletedIdsRef = useRef(storyCompletedIds);
+  storyCompletedIdsRef.current = storyCompletedIds;
 
   const persistClubTournaments = useCallback((next: ClubTournament[]) => {
     setClubTournaments(next);
@@ -775,7 +803,16 @@ export default function App() {
 
   useEffect(() => {
     if (fbReady) updateMyPresence().catch(() => undefined);
-  }, [activeTab, fbReady, updateMyPresence]);
+    if (activeTab === 'learn' && !achievementMeta.visitedLearn) {
+      const next = { ...achievementMeta, visitedLearn: true };
+      setAchievementMeta(next);
+      saveAchievementMeta(next);
+    } else if (activeTab === 'watch' && !achievementMeta.watchedGame) {
+      const next = { ...achievementMeta, watchedGame: true };
+      setAchievementMeta(next);
+      saveAchievementMeta(next);
+    }
+  }, [activeTab, achievementMeta, fbReady, updateMyPresence]);
 
   const roomUnsubRef = useRef<(() => void) | null>(null);
   const watchPartyRoom = useCallback(
@@ -1474,6 +1511,7 @@ export default function App() {
       setProfile(next);
       persistProfile(next);
       setSolvedIds(loadSolvedPuzzles(next));
+      setStoryCompletedIds(loadStoryProgress(next));
       setLeaderboard(syncUserToLeaderboard(next));
       setActiveTab('lobby');
       toast('Admin signed in', 'success');
@@ -1519,10 +1557,12 @@ export default function App() {
         loggedIn: true,
       };
       const nextSolved = loadSolvedPuzzles(next);
+      const nextStory = loadStoryProgress(next);
       setProfile(next);
       persistProfile(next);
       setSolvedIds(nextSolved);
-      pushCloudAccount(next, nextSolved);
+      setStoryCompletedIds(nextStory);
+      pushCloudAccount(next, nextSolved, nextStory);
       setLeaderboard(syncUserToLeaderboard(next));
       toast(`Welcome, ${nameInput}! Progress will stay saved.`, 'success');
       return true;
@@ -1551,9 +1591,11 @@ export default function App() {
       loggedIn: true,
     };
     const localSolved = loadSolvedPuzzles(next);
+    const localStory = loadStoryProgress(next);
     setProfile(next);
     persistProfile(next);
     setSolvedIds(localSolved);
+    setStoryCompletedIds(localStory);
     setLeaderboard(syncUserToLeaderboard(next));
 
     if (fbRef.current && !next.isAdmin) {
@@ -1562,7 +1604,7 @@ export default function App() {
         .then((snap) => {
           const remote = snap.val();
           if (!remote) {
-            pushCloudAccount(next, localSolved);
+            pushCloudAccount(next, localSolved, localStory);
             return;
           }
           const mergedSolved = [
@@ -1570,6 +1612,14 @@ export default function App() {
               ...localSolved,
               ...(Array.isArray(remote.solvedIds)
                 ? remote.solvedIds.map(Number).filter((n: number) => n >= 1 && n <= 50)
+                : []),
+            ]),
+          ];
+          const mergedStory = [
+            ...new Set([
+              ...localStory,
+              ...(Array.isArray(remote.storyCompletedIds)
+                ? remote.storyCompletedIds.map(Number).filter((n: number) => n >= 1 && n <= 18)
                 : []),
             ]),
           ];
@@ -1590,6 +1640,8 @@ export default function App() {
           applyBoardThemeToDocument(synced.theme);
           setSolvedIds(mergedSolved);
           saveSolvedPuzzles(synced, mergedSolved);
+          setStoryCompletedIds(mergedStory);
+          saveStoryProgress(synced, mergedStory);
           setLeaderboard(syncUserToLeaderboard(synced));
         })
         .catch(() => undefined);
@@ -1613,6 +1665,7 @@ export default function App() {
     setProfile(next);
     persistProfile(next);
     setSolvedIds(loadSolvedPuzzles(next));
+    setStoryCompletedIds(loadStoryProgress(next));
     toast('Signed out. Your saved rating and puzzles stay linked to your account.', 'info');
   };
 
@@ -1657,6 +1710,7 @@ export default function App() {
     pushCloudAccount(next, solvedIdsRef.current);
     applyBoardThemeToDocument(next.theme);
     setSolvedIds(loadSolvedPuzzles(next));
+    setStoryCompletedIds(loadStoryProgress(next));
     setLeaderboard(syncUserToLeaderboard(next));
     toast('Preferences saved.', 'success');
     return true;
@@ -1669,6 +1723,7 @@ export default function App() {
     accent?: string;
   }[] = [
     { id: 'lobby', label: 'Lobby', icon: LayoutDashboard },
+    { id: 'story', label: 'Story Mode', icon: ScrollText, accent: 'text-[#e6cd8d]' },
     { id: 'play', label: 'Play', icon: Gamepad2 },
     { id: 'learn', label: 'Learn Chess', icon: GraduationCap },
     { id: 'puzzles', label: '50 Puzzles', icon: Puzzle },
@@ -1718,7 +1773,7 @@ export default function App() {
           </button>
 
           <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-400">
-            {(['lobby', 'play', 'puzzles', 'learn', 'leaderboard'] as TabId[]).map((tab) => (
+            {(['lobby', 'story', 'play', 'puzzles', 'learn'] as TabId[]).map((tab) => (
               <button
                 key={tab}
                 type="button"
@@ -1731,13 +1786,13 @@ export default function App() {
               >
                 {tab === 'lobby'
                   ? 'Lobby'
+                  : tab === 'story'
+                  ? 'Story'
                   : tab === 'play'
                   ? 'Play'
                   : tab === 'puzzles'
                   ? 'Puzzles'
-                  : tab === 'learn'
-                  ? 'Learn'
-                  : 'Leaderboard'}
+                  : 'Learn'}
               </button>
             ))}
           </nav>
@@ -1813,6 +1868,13 @@ export default function App() {
                 </span>
               </div>
               <div className="flex items-center justify-between">
+                <span className="text-slate-400">Kingdom</span>
+                <span className="font-mono tabular-nums font-semibold text-[#e6cd8d]">
+                  {realmState.realmLevel > 1 ? `Lv.${realmState.realmLevel} · ` : ''}
+                  {realmState.conqueredWars.length} / 60
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
                 <span className="text-slate-400">Puzzles</span>
                 <span className="font-mono tabular-nums font-semibold text-[#7cb8eb]">
                   {solvedIds.length} / 50
@@ -1827,9 +1889,34 @@ export default function App() {
               <LobbyView
                 profile={profile}
                 solvedCount={solvedIds.length}
+                realmState={realmState}
+                achievementMeta={achievementMeta}
                 liveGames={watchableGames}
                 onSwitchTab={setActiveTab}
                 onOpenProfile={() => setProfileModalOpen(true)}
+                onToast={toast}
+              />
+            )}
+
+            {activeTab === 'story' && (
+              <StoryView
+                completedIds={storyCompletedIds}
+                isAdmin={Boolean(profile.isAdmin)}
+                pieceStyleId={effectivePieceStyle}
+                showLegalDots={profile.legalDots}
+                soundFx={profile.soundFx}
+                onCompleteMission={(missionId) => {
+                  setStoryCompletedIds((prev) => {
+                    if (prev.includes(missionId)) return prev;
+                    const next = [...prev, missionId];
+                    saveStoryProgress(profile, next);
+                    pushCloudAccount(profile, solvedIdsRef.current, next);
+                    return next;
+                  });
+                }}
+                onRealmProgressChange={(next) => {
+                  setRealmState(next);
+                }}
                 onToast={toast}
               />
             )}
@@ -2168,6 +2255,9 @@ export default function App() {
           clearAllLocalAppData();
           setProfile({ ...DEFAULT_PROFILE });
           setSolvedIds([]);
+          setStoryCompletedIds([]);
+          setRealmState(loadRealmState());
+          setAchievementMeta({ ...DEFAULT_ACHIEVEMENT_META });
           setLeaderboard([]);
           setTournaments([]);
           setClubTournaments([]);
