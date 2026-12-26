@@ -115,27 +115,34 @@ export function LobbyView({
     <div className="space-y-6 animate-panel">
       {/* Majestic Hero Panel */}
       <section className="rounded-3xl border border-[#24303d] bg-gradient-to-br from-[#11161c] via-[#11161c] to-[#13261e]/80 p-7 sm:p-9 flex flex-col md:flex-row md:items-center md:justify-between gap-6">
-        <div className="min-w-0 space-y-2">
-          <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-slate-400">
-            <span className="text-[#c9a45c]">Spectacular Chess Club</span>
-            <span aria-hidden="true">·</span>
-            <span className="font-mono tabular-nums text-slate-200">
-              {profile.isAdmin ? 'Admin' : `${profile.elo} Elo`}
-            </span>
-            <span aria-hidden="true">·</span>
-            <span className="font-mono tabular-nums text-[#6ee7b7]">
-              {unlockedCount} / {TOTAL_ACHIEVEMENTS} Achievements
-            </span>
-            {profile.loggedIn && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="text-[#6ee7b7]">Synced</span>
-              </>
-            )}
+        <div className="flex items-center gap-4 min-w-0">
+          <img
+            src="/assets/aistudio/Online_Chess_Chrome_Emblem_ec7161d0.png"
+            alt="Online Chess logo"
+            className="w-16 h-16 sm:w-20 sm:h-20 object-contain mix-blend-screen shrink-0"
+          />
+          <div className="min-w-0 space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-slate-400">
+              <span className="text-[#e6cd8d] font-royal font-bold tracking-wide text-sm">Online Chess</span>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono tabular-nums text-slate-200">
+                {profile.isAdmin ? 'Admin' : `${profile.elo} Elo`}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono tabular-nums text-[#6ee7b7]">
+                {unlockedCount} / {TOTAL_ACHIEVEMENTS} Achievements
+              </span>
+              {profile.loggedIn && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="text-[#6ee7b7]">Synced</span>
+                </>
+              )}
+            </div>
+            <h2 className="font-royal text-3xl sm:text-4xl font-bold text-white tracking-tight [text-wrap:balance]">
+              Welcome back, <span className="text-[#e6cd8d]">{profile.username}</span>
+            </h2>
           </div>
-          <h2 className="font-royal text-3xl sm:text-4xl font-bold text-white tracking-tight [text-wrap:balance]">
-            Welcome back, <span className="text-[#e6cd8d]">{profile.username}</span>
-          </h2>
         </div>
 
         <div className="flex flex-wrap items-center gap-3 shrink-0">

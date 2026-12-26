@@ -111,11 +111,13 @@ type BattlePhase = 'intro' | 'briefing' | 'play' | 'animating';
 interface StoryViewProps {
   completedIds: number[];
   isAdmin: boolean;
+  accountKey?: string;
   pieceStyleId: string;
   showLegalDots: boolean;
   soundFx: boolean;
   onCompleteMission: (warNumber: number) => void;
   onRealmProgressChange?: (state: RealmSaveState) => void;
+  onRealmSave?: (state: RealmSaveState) => void;
   onToast: (message: string, type?: 'info' | 'success' | 'error') => void;
 }
 
@@ -188,10 +190,12 @@ function awardHeroXp(
 
 export function StoryView({
   isAdmin,
+  accountKey,
   pieceStyleId,
   soundFx,
   onCompleteMission,
   onRealmProgressChange,
+  onRealmSave,
   onToast,
 }: StoryViewProps) {
   const battleSceneRef = useRef<Story3DSceneHandle | null>(null);
@@ -201,10 +205,10 @@ export function StoryView({
   const lessonChessRef = useRef<Chess>(new Chess(ALL_REALM_WARS[0].lesson.demoFen));
   const trainChessRef = useRef<Chess>(new Chess());
 
-  const [realmState, setRealmState] = useState<RealmSaveState>(() => loadRealmState());
+  const [realmState, setRealmState] = useState<RealmSaveState>(() => loadRealmState(accountKey));
   const [screen, setScreen] = useState<ScreenMode>('map');
   const [selectedWarNum, setSelectedWarNum] = useState<number>(() => {
-    const saved = loadRealmState();
+    const saved = loadRealmState(accountKey);
     for (let i = 1; i <= TOTAL_REALM_WARS; i++) {
       if (!saved.conqueredWars.includes(i)) return i;
     }
@@ -336,10 +340,11 @@ export function StoryView({
   const persistRealm = useCallback(
     (next: RealmSaveState) => {
       setRealmState(next);
-      saveRealmState(next);
+      saveRealmState(next, accountKey);
       onRealmProgressChange?.(next);
+      onRealmSave?.(next);
     },
-    [onRealmProgressChange],
+    [accountKey, onRealmProgressChange, onRealmSave],
   );
 
   const currentRealm = useMemo(

@@ -38,6 +38,8 @@ export interface AchievementDef {
 }
 
 const META_KEY = 'spectacular_achievements_meta_v1';
+const META_BY_ACCOUNT_KEY = 'spectacular_achievements_meta_by_account_v1';
+const META_LEGACY_CLAIMED_KEY = 'spectacular_achievements_meta_legacy_claimed_v1';
 
 export const DEFAULT_ACHIEVEMENT_META: AchievementMeta = {
   gamesStarted: 0,
@@ -48,18 +50,57 @@ export const DEFAULT_ACHIEVEMENT_META: AchievementMeta = {
   flippedBoard: false,
 };
 
-export function loadAchievementMeta(): AchievementMeta {
+export function sanitizeAchievementMeta(raw: unknown): AchievementMeta {
+  if (!raw || typeof raw !== 'object') return { ...DEFAULT_ACHIEVEMENT_META };
+  const obj = raw as Record<string, unknown>;
+  return {
+    gamesStarted: Math.max(0, Number(obj.gamesStarted) || 0),
+    tournamentsCreated: Math.max(0, Number(obj.tournamentsCreated) || 0),
+    watchedGame: Boolean(obj.watchedGame),
+    visitedLearn: Boolean(obj.visitedLearn),
+    feedbackSent: Boolean(obj.feedbackSent),
+    flippedBoard: Boolean(obj.flippedBoard),
+  };
+}
+
+export function mergeAchievementMeta(local: AchievementMeta, remote: AchievementMeta): AchievementMeta {
+  return {
+    gamesStarted: Math.max(local.gamesStarted, remote.gamesStarted),
+    tournamentsCreated: Math.max(local.tournamentsCreated, remote.tournamentsCreated),
+    watchedGame: local.watchedGame || remote.watchedGame,
+    visitedLearn: local.visitedLearn || remote.visitedLearn,
+    feedbackSent: local.feedbackSent || remote.feedbackSent,
+    flippedBoard: local.flippedBoard || remote.flippedBoard,
+  };
+}
+
+export function loadAchievementMeta(accountKey?: string): AchievementMeta {
   try {
+    if (accountKey) {
+      const normalized = accountKey.toLowerCase().trim();
+      const mapObj = JSON.parse(localStorage.getItem(META_BY_ACCOUNT_KEY) || '{}');
+      if (mapObj && typeof mapObj === 'object' && mapObj[normalized]) {
+        return sanitizeAchievementMeta(mapObj[normalized]);
+      }
+      const claimed = localStorage.getItem(META_LEGACY_CLAIMED_KEY);
+      if (!claimed) {
+        const legacyRaw = JSON.parse(localStorage.getItem(META_KEY) || 'null');
+        if (legacyRaw && typeof legacyRaw === 'object') {
+          const migrated = sanitizeAchievementMeta(legacyRaw);
+          if (!normalized.startsWith('guest_')) {
+            mapObj[normalized] = migrated;
+            localStorage.setItem(META_BY_ACCOUNT_KEY, JSON.stringify(mapObj));
+            localStorage.setItem(META_LEGACY_CLAIMED_KEY, normalized);
+          }
+          return migrated;
+        }
+      }
+      return { ...DEFAULT_ACHIEVEMENT_META };
+    }
+
     const raw = JSON.parse(localStorage.getItem(META_KEY) || 'null');
     if (raw && typeof raw === 'object') {
-      return {
-        gamesStarted: Math.max(0, Number(raw.gamesStarted) || 0),
-        tournamentsCreated: Math.max(0, Number(raw.tournamentsCreated) || 0),
-        watchedGame: Boolean(raw.watchedGame),
-        visitedLearn: Boolean(raw.visitedLearn),
-        feedbackSent: Boolean(raw.feedbackSent),
-        flippedBoard: Boolean(raw.flippedBoard),
-      };
+      return sanitizeAchievementMeta(raw);
     }
   } catch {
     // ignore
@@ -67,8 +108,18 @@ export function loadAchievementMeta(): AchievementMeta {
   return { ...DEFAULT_ACHIEVEMENT_META };
 }
 
-export function saveAchievementMeta(meta: AchievementMeta): void {
+export function saveAchievementMeta(meta: AchievementMeta, accountKey?: string): void {
   try {
+    if (accountKey) {
+      const normalized = accountKey.toLowerCase().trim();
+      const mapObj = JSON.parse(localStorage.getItem(META_BY_ACCOUNT_KEY) || '{}');
+      mapObj[normalized] = meta;
+      localStorage.setItem(META_BY_ACCOUNT_KEY, JSON.stringify(mapObj));
+      if (!localStorage.getItem(META_LEGACY_CLAIMED_KEY) && !normalized.startsWith('guest_')) {
+        localStorage.setItem(META_LEGACY_CLAIMED_KEY, normalized);
+      }
+      return;
+    }
     localStorage.setItem(META_KEY, JSON.stringify(meta));
   } catch {
     // ignore
@@ -143,7 +194,7 @@ export const ACHIEVEMENTS_54: AchievementDef[] = [
   { id: 'c_first_game', title: 'Opening Move', desc: 'Start your first live chess match in Play mode.', category: 'club', glyph: '♟', tier: 'bronze', check: (s) => s.extra.gamesStarted >= 1 },
   { id: 'c_five_games', title: 'Regular Competitor', desc: 'Play 5 chess games in the club.', category: 'club', glyph: '🎯', tier: 'silver', check: (s) => s.extra.gamesStarted >= 5 },
   { id: 'c_tourney_host', title: 'Tournament Director', desc: 'Create and host a custom club tournament.', category: 'club', glyph: '🏟', tier: 'gold', check: (s) => s.extra.tournamentsCreated >= 1 },
-  { id: 'c_signed_in', title: 'Club Member', desc: 'Create or sign in to a Spectacular Chess profile.', category: 'club', glyph: '🗝', tier: 'bronze', check: (s) => s.profile.loggedIn },
+  { id: 'c_signed_in', title: 'Club Member', desc: 'Create or sign in to an Online Chess profile.', category: 'club', glyph: '🗝', tier: 'bronze', check: (s) => s.profile.loggedIn },
   { id: 'c_academy', title: 'Academy Scholar', desc: 'Visit the Chess Academy coaching hall.', category: 'club', glyph: '🎓', tier: 'bronze', check: (s) => s.extra.visitedLearn },
   { id: 'c_watch', title: 'Match Analyst', desc: 'Watch a live game in Spectator Mode.', category: 'club', glyph: '👀', tier: 'bronze', check: (s) => s.extra.watchedGame },
   { id: 'c_board_style', title: 'Artisan Board', desc: 'Customize your chessboard theme.', category: 'club', glyph: '🎨', tier: 'bronze', check: (s) => s.profile.theme !== 'emerald-gold' },

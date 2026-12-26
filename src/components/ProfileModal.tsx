@@ -22,7 +22,7 @@ interface ProfileModalProps {
   profile: PlayerProfile;
   savedAccountsCount: number;
   onClose: () => void;
-  onAuth: (mode: 'login' | 'signup', name: string, email: string, password: string) => boolean;
+  onAuth: (mode: 'login' | 'signup', name: string, email: string, password: string) => boolean | Promise<boolean>;
   onLogout: () => void;
   onSaveProfile: (updates: {
     username: string;
@@ -59,6 +59,7 @@ export function ProfileModal({
   const [authName, setAuthName] = useState('');
   const [authEmail, setAuthEmail] = useState('');
   const [authPassword, setAuthPassword] = useState('');
+  const [authBusy, setAuthBusy] = useState(false);
 
   const [username, setUsername] = useState(profile.username);
   const [homeroom, setHomeroom] = useState(profile.homeroom);
@@ -87,9 +88,15 @@ export function ProfileModal({
   const activeThemeName = getBoardTheme(theme).name;
   const activePieceName = getPieceStyle(pieceStyle).name;
 
-  const handleAuthSubmit = () => {
-    const ok = onAuth(authMode, authName, authEmail, authPassword);
-    if (ok) setAuthPassword('');
+  const handleAuthSubmit = async () => {
+    if (authBusy) return;
+    setAuthBusy(true);
+    try {
+      const ok = await onAuth(authMode, authName, authEmail, authPassword);
+      if (ok) setAuthPassword('');
+    } finally {
+      setAuthBusy(false);
+    }
   };
 
   const handleSave = () => {
@@ -163,35 +170,40 @@ export function ProfileModal({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-400 mb-1">
-                      {authMode === 'signup' ? 'Username' : 'Name or Email'}
-                    </label>
-                    <input
-                      type="text"
-                      maxLength={40}
-                      value={authName}
-                      onChange={(e) => setAuthName(e.target.value)}
-                      placeholder="Enter name or email"
-                      className="w-full bg-[#11161c] border border-[#24303d] rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-[#c9a45c]"
-                    />
-                  </div>
+                <div className={`grid grid-cols-1 gap-2.5 ${authMode === 'signup' ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
                   {authMode === 'signup' && (
                     <div>
                       <label className="block text-xs font-semibold text-slate-400 mb-1">
-                        Email
+                        Username
                       </label>
                       <input
-                        type="email"
-                        maxLength={60}
-                        value={authEmail}
-                        onChange={(e) => setAuthEmail(e.target.value)}
-                        placeholder="you@example.com"
+                        type="text"
+                        maxLength={40}
+                        value={authName}
+                        onChange={(e) => setAuthName(e.target.value)}
+                        autoComplete="username"
+                        placeholder="Choose a name"
                         className="w-full bg-[#11161c] border border-[#24303d] rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-[#c9a45c]"
                       />
                     </div>
                   )}
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-400 mb-1">
+                      Email
+                    </label>
+                    <input
+                      type="email"
+                      maxLength={80}
+                      value={authEmail}
+                      onChange={(e) => setAuthEmail(e.target.value)}
+                      autoComplete="email"
+                      placeholder="you@example.com"
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') handleAuthSubmit();
+                      }}
+                      className="w-full bg-[#11161c] border border-[#24303d] rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-[#c9a45c]"
+                    />
+                  </div>
                   <div>
                     <label className="block text-xs font-semibold text-slate-400 mb-1">
                       {authMode === 'signup' ? 'Create Password' : 'Password'}
@@ -201,6 +213,7 @@ export function ProfileModal({
                       maxLength={40}
                       value={authPassword}
                       onChange={(e) => setAuthPassword(e.target.value)}
+                      autoComplete={authMode === 'signup' ? 'new-password' : 'current-password'}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') handleAuthSubmit();
                       }}
@@ -210,12 +223,23 @@ export function ProfileModal({
                   </div>
                 </div>
 
+                <p className="text-[11px] text-slate-400 leading-relaxed">
+                  Your puzzles, Story Mode progress, and achievements stay linked to this email.
+                </p>
+
                 <button
                   type="button"
+                  disabled={authBusy}
                   onClick={handleAuthSubmit}
-                  className="w-full py-2.5 px-4 rounded-xl bg-[#1c6b4a] hover:bg-[#24835b] text-white font-semibold text-sm transition cursor-pointer"
+                  className="w-full py-2.5 px-4 rounded-xl bg-[#1c6b4a] hover:bg-[#24835b] disabled:opacity-60 text-white font-semibold text-sm transition cursor-pointer"
                 >
-                  {authMode === 'signup' ? 'Sign Up & Stay Signed In' : 'Log In'}
+                  {authBusy
+                    ? authMode === 'signup'
+                      ? 'Creating Account...'
+                      : 'Signing In...'
+                    : authMode === 'signup'
+                    ? 'Sign Up & Save Progress'
+                    : 'Log In'}
                 </button>
               </div>
             ) : (
@@ -233,7 +257,9 @@ export function ProfileModal({
                         </span>
                       </div>
                       <div className="text-xs text-slate-400">
-                        {profile.email || 'Signed in'} · Saved across sessions
+                        {profile.email
+                          ? `Synced to ${profile.email} · Puzzles, Story & Achievements saved`
+                          : 'Signed in · Saved across sessions'}
                       </div>
                     </div>
                   </div>

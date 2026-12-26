@@ -177,7 +177,7 @@ export function PlayView({
   };
 
   const handleCopyInvite = (t: ClubTournament) => {
-    const shareText = `Join my chess tournament "${t.name}" on Spectacular Chess! Code: ${t.code} · Format: ${t.format} · Time: ${formatTimeControl(t.timeControlSec)} · Starts: ${formatDateTime(t.startTime)}`;
+    const shareText = `Join my chess tournament "${t.name}" on Online Chess! Code: ${t.code} · Format: ${t.format} · Time: ${formatTimeControl(t.timeControlSec)} · Starts: ${formatDateTime(t.startTime)}`;
     navigator.clipboard?.writeText(shareText).catch(() => undefined);
     setCopiedId(t.id);
     onToast(`Invite copied for ${t.code}.`, 'success');

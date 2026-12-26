@@ -128,7 +128,7 @@ export function IntroSplash({ onEnter, onCustomize }: IntroSplashProps) {
           <div className="gta-bar top" />
           <div className="gta-bar bot" />
           <p className="gta-t0">Classic Online Chess Club</p>
-          <h2 className="gta-t1">Spectacular</h2>
+          <h2 className="gta-t1">Online</h2>
           <h2 className="gta-t2">Chess</h2>
           <p className="gta-credit">Made by Austin Anish</p>
           <p className="gta-skip">Click anywhere to skip</p>
@@ -143,12 +143,12 @@ export function IntroSplash({ onEnter, onCustomize }: IntroSplashProps) {
           />
 
           <img
-            src="/assets/aistudio/Spectacular_Chess_Metallic_Emblem_69f9c9c3.png"
-            alt="Spectacular Chess"
+            src="/assets/aistudio/Online_Chess_Chrome_Emblem_ec7161d0.png"
+            alt="Online Chess"
             className="relative z-10 w-[260px] sm:w-[330px] md:w-[380px] max-w-[82vw] h-auto select-none mix-blend-screen drop-shadow-[0_12px_36px_rgba(0,0,0,0.7)]"
             draggable={false}
           />
-          <h1 className="sr-only">Spectacular Chess</h1>
+          <h1 className="sr-only">Online Chess</h1>
 
           <div className="relative z-10 mt-6 flex flex-col sm:flex-row items-center justify-center gap-3 w-full sm:w-auto">
             <button

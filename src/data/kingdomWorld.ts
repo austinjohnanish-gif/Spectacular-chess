@@ -466,7 +466,7 @@ export const TOWN_HOUSES_DATA: TownHouseDef[] = [
     name: 'Lantern Study House',
     owner: 'Elder Corin',
     role: 'Town Historian',
-    greeting: 'Every family here hangs the Spectacular Chess emblem above their hearth to honor King Alder’s peaceful rules.',
+    greeting: 'Every family here hangs the Online Chess emblem above their hearth to honor King Alder’s peaceful rules.',
     chessTipTitle: 'Spot the Pin',
     chessTip: 'A Bishop, Rook, or Queen traps an enemy piece against their King behind it so the pinned piece cannot move away.',
     x: -17.5, z: 36.5, rot: Math.PI / 2, minTier: 1, wallHex: 0xe6dbc8, roofHex: 0x25537c,

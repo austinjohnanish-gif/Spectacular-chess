@@ -8,7 +8,7 @@ interface HouseInteriorModalProps {
   onClose: () => void;
 }
 
-const SITE_LOGO_SRC = '/assets/aistudio/Spectacular_Chess_Metallic_Emblem_69f9c9c3.png';
+const SITE_LOGO_SRC = '/assets/aistudio/Online_Chess_Chrome_Emblem_ec7161d0.png';
 
 export function HouseInteriorModal({
   house,
@@ -108,11 +108,11 @@ export function HouseInteriorModal({
                 <div className="rounded-lg bg-[#0d141c] px-4 py-3 flex flex-col items-center text-center w-[166px] border border-[#24303d]">
                   <img
                     src={SITE_LOGO_SRC}
-                    alt="Spectacular Chess official emblem poster"
-                    className="w-16 h-16 object-contain drop-shadow-lg"
+                    alt="Online Chess official emblem poster"
+                    className="w-16 h-16 object-contain mix-blend-screen drop-shadow-lg"
                   />
                   <div className="font-royal text-[11px] font-bold tracking-wider text-[#e6cd8d] uppercase mt-1.5 leading-tight">
-                    Spectacular Chess
+                    Online Chess
                   </div>
                   <div className="text-[9px] font-mono text-[#6ee7b7] tracking-widest uppercase mt-0.5">
                     Royal Club Poster

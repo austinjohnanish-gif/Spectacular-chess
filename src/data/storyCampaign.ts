@@ -953,118 +953,10 @@ export const DEFAULT_HERO_XP: Record<HeroPieceRole, number> = {
 };
 
 const REALM_STATE_KEY = 'spectacular_story_realm_v2';
+const REALM_STATE_BY_ACCOUNT_KEY = 'spectacular_story_realm_by_account_v1';
+const REALM_LEGACY_CLAIMED_KEY = 'spectacular_story_realm_legacy_claimed_v1';
 
-export function loadRealmState(): RealmSaveState {
-  try {
-    const raw = JSON.parse(localStorage.getItem(REALM_STATE_KEY) || 'null');
-    if (raw && typeof raw === 'object') {
-      const level = Math.max(1, Math.min(5, Number(raw.realmLevel) || 1));
-      const conquered: number[] = Array.isArray(raw.conqueredWars)
-        ? Array.from(
-            new Set<number>(
-              raw.conqueredWars
-                .map((v: unknown) => Number(v))
-                .filter((n: number) => n >= 1 && n <= TOTAL_REALM_WARS),
-            ),
-          )
-        : [];
-      const kingColorId: KingColorId = KING_COLORS.some((c) => c.id === raw.kingColorId)
-        ? raw.kingColorId
-        : 'ivory';
-      const heroLevels: Record<HeroPieceRole, number> = { ...DEFAULT_HERO_LEVELS };
-      const heroXp: Record<HeroPieceRole, number> = { ...DEFAULT_HERO_XP };
-      if (raw.heroLevels && typeof raw.heroLevels === 'object') {
-        (['k', 'q', 'r', 'b', 'n', 'p'] as HeroPieceRole[]).forEach((r) => {
-          heroLevels[r] = Math.max(1, Math.min(20, Number(raw.heroLevels[r]) || 1));
-        });
-      }
-      if (raw.heroXp && typeof raw.heroXp === 'object') {
-        (['k', 'q', 'r', 'b', 'n', 'p'] as HeroPieceRole[]).forEach((r) => {
-          heroXp[r] = Math.max(0, Number(raw.heroXp[r]) || 0);
-        });
-      }
-      const colorsUsed: KingColorId[] = Array.isArray(raw.colorsUsed)
-        ? Array.from(
-            new Set<KingColorId>(
-              raw.colorsUsed.filter((id: unknown): id is KingColorId =>
-                KING_COLORS.some((c) => c.id === id),
-              ),
-            ),
-          )
-        : [kingColorId];
-      if (!colorsUsed.includes(kingColorId)) colorsUsed.push(kingColorId);
-
-      const resolvedEpisodes: string[] = Array.isArray(raw.resolvedEpisodes)
-        ? Array.from(
-            new Set<string>(
-              raw.resolvedEpisodes.filter((v: unknown): v is string => typeof v === 'string'),
-            ),
-          )
-        : [];
-      const fixedTownProblems: string[] = Array.isArray(raw.fixedTownProblems)
-        ? Array.from(
-            new Set<string>(
-              raw.fixedTownProblems.filter((v: unknown): v is string => typeof v === 'string'),
-            ),
-          )
-        : [];
-      const nonChessSolved: string[] = Array.isArray(raw.nonChessSolved)
-        ? Array.from(
-            new Set<string>(
-              raw.nonChessSolved.filter((v: unknown): v is string => typeof v === 'string'),
-            ),
-          )
-        : [];
-      const cavesExplored: string[] = Array.isArray(raw.cavesExplored)
-        ? Array.from(
-            new Set<string>(
-              raw.cavesExplored.filter((v: unknown): v is string => typeof v === 'string'),
-            ),
-          )
-        : [];
-      const homecomingsSeen: number[] = Array.isArray(raw.homecomingsSeen)
-        ? Array.from(
-            new Set<number>(
-              raw.homecomingsSeen
-                .map((v: unknown) => Number(v))
-                .filter((n: number) => n >= 1 && n <= 5),
-            ),
-          )
-        : [];
-
-      const migratedGold = 60 + conquered.length * 45;
-      const migratedStone = 30 + conquered.length * 25;
-      const migratedFood = 25 + conquered.length * 20;
-
-      return {
-        realmLevel: level,
-        conqueredWars: conquered,
-        kingColorId,
-        heroLevels,
-        heroXp,
-        castleVisits: Math.max(0, Number(raw.castleVisits) || 0),
-        tacticDrillsSolved: Math.max(0, Number(raw.tacticDrillsSolved) || 0),
-        used3DLesson: Boolean(raw.used3DLesson),
-        warsLost: Math.max(0, Number(raw.warsLost) || 0),
-        colorsUsed,
-        resolvedEpisodes,
-        gold: typeof raw.gold === 'number' ? Math.max(0, raw.gold) : migratedGold,
-        stone: typeof raw.stone === 'number' ? Math.max(0, raw.stone) : migratedStone,
-        food: typeof raw.food === 'number' ? Math.max(0, raw.food) : migratedFood,
-        fixedTownProblems,
-        miniGamesWon: Math.max(0, Number(raw.miniGamesWon) || 0),
-        historiesRead: Array.isArray(raw.historiesRead)
-          ? raw.historiesRead.filter((v: unknown): v is string => typeof v === 'string')
-          : [],
-        flewDragon: Boolean(raw.flewDragon),
-        nonChessSolved,
-        cavesExplored,
-        homecomingsSeen,
-      };
-    }
-  } catch {
-    // ignore
-  }
+export function getDefaultRealmState(): RealmSaveState {
   return {
     realmLevel: 1,
     conqueredWars: [],
@@ -1090,8 +982,181 @@ export function loadRealmState(): RealmSaveState {
   };
 }
 
-export function saveRealmState(state: RealmSaveState): void {
+export function sanitizeRealmState(raw: unknown): RealmSaveState {
+  if (!raw || typeof raw !== 'object') {
+    return getDefaultRealmState();
+  }
+  const obj = raw as Record<string, unknown>;
+  const level = Math.max(1, Math.min(5, Number(obj.realmLevel) || 1));
+  const conquered: number[] = Array.isArray(obj.conqueredWars)
+    ? Array.from(
+        new Set<number>(
+          obj.conqueredWars
+            .map((v: unknown) => Number(v))
+            .filter((n: number) => n >= 1 && n <= TOTAL_REALM_WARS),
+        ),
+      )
+    : [];
+  const kingColorId: KingColorId = KING_COLORS.some((c) => c.id === obj.kingColorId)
+    ? (obj.kingColorId as KingColorId)
+    : 'ivory';
+  const heroLevels: Record<HeroPieceRole, number> = { ...DEFAULT_HERO_LEVELS };
+  const heroXp: Record<HeroPieceRole, number> = { ...DEFAULT_HERO_XP };
+  if (obj.heroLevels && typeof obj.heroLevels === 'object') {
+    const lvObj = obj.heroLevels as Record<string, unknown>;
+    (['k', 'q', 'r', 'b', 'n', 'p'] as HeroPieceRole[]).forEach((r) => {
+      heroLevels[r] = Math.max(1, Math.min(20, Number(lvObj[r]) || 1));
+    });
+  }
+  if (obj.heroXp && typeof obj.heroXp === 'object') {
+    const xpObj = obj.heroXp as Record<string, unknown>;
+    (['k', 'q', 'r', 'b', 'n', 'p'] as HeroPieceRole[]).forEach((r) => {
+      heroXp[r] = Math.max(0, Number(xpObj[r]) || 0);
+    });
+  }
+  const colorsUsed: KingColorId[] = Array.isArray(obj.colorsUsed)
+    ? Array.from(
+        new Set<KingColorId>(
+          obj.colorsUsed.filter((id: unknown): id is KingColorId =>
+            KING_COLORS.some((c) => c.id === id),
+          ),
+        ),
+      )
+    : [kingColorId];
+  if (!colorsUsed.includes(kingColorId)) colorsUsed.push(kingColorId);
+
+  const stringList = (val: unknown): string[] =>
+    Array.isArray(val)
+      ? Array.from(new Set<string>(val.filter((v: unknown): v is string => typeof v === 'string')))
+      : [];
+
+  const homecomingsSeen: number[] = Array.isArray(obj.homecomingsSeen)
+    ? Array.from(
+        new Set<number>(
+          obj.homecomingsSeen
+            .map((v: unknown) => Number(v))
+            .filter((n: number) => n >= 1 && n <= 5),
+        ),
+      )
+    : [];
+
+  const migratedGold = 60 + conquered.length * 45;
+  const migratedStone = 30 + conquered.length * 25;
+  const migratedFood = 25 + conquered.length * 20;
+
+  return {
+    realmLevel: level,
+    conqueredWars: conquered,
+    kingColorId,
+    heroLevels,
+    heroXp,
+    castleVisits: Math.max(0, Number(obj.castleVisits) || 0),
+    tacticDrillsSolved: Math.max(0, Number(obj.tacticDrillsSolved) || 0),
+    used3DLesson: Boolean(obj.used3DLesson),
+    warsLost: Math.max(0, Number(obj.warsLost) || 0),
+    colorsUsed,
+    resolvedEpisodes: stringList(obj.resolvedEpisodes),
+    gold: typeof obj.gold === 'number' ? Math.max(0, obj.gold) : migratedGold,
+    stone: typeof obj.stone === 'number' ? Math.max(0, obj.stone) : migratedStone,
+    food: typeof obj.food === 'number' ? Math.max(0, obj.food) : migratedFood,
+    fixedTownProblems: stringList(obj.fixedTownProblems),
+    miniGamesWon: Math.max(0, Number(obj.miniGamesWon) || 0),
+    historiesRead: stringList(obj.historiesRead),
+    flewDragon: Boolean(obj.flewDragon),
+    nonChessSolved: stringList(obj.nonChessSolved),
+    cavesExplored: stringList(obj.cavesExplored),
+    homecomingsSeen,
+  };
+}
+
+export function mergeRealmStates(local: RealmSaveState, remote: RealmSaveState): RealmSaveState {
+  const heroLevels: Record<HeroPieceRole, number> = { ...DEFAULT_HERO_LEVELS };
+  const heroXp: Record<HeroPieceRole, number> = { ...DEFAULT_HERO_XP };
+  (['k', 'q', 'r', 'b', 'n', 'p'] as HeroPieceRole[]).forEach((r) => {
+    heroLevels[r] = Math.max(local.heroLevels[r] || 1, remote.heroLevels[r] || 1);
+    heroXp[r] = Math.max(local.heroXp[r] || 0, remote.heroXp[r] || 0);
+  });
+
+  const highestRealm = Math.max(local.realmLevel, remote.realmLevel);
+  const conqueredWars =
+    local.realmLevel === remote.realmLevel
+      ? Array.from(new Set<number>([...local.conqueredWars, ...remote.conqueredWars]))
+      : local.realmLevel > remote.realmLevel
+      ? [...local.conqueredWars]
+      : [...remote.conqueredWars];
+
+  return {
+    realmLevel: highestRealm,
+    conqueredWars,
+    kingColorId: remote.kingColorId || local.kingColorId,
+    heroLevels,
+    heroXp,
+    castleVisits: Math.max(local.castleVisits, remote.castleVisits),
+    tacticDrillsSolved: Math.max(local.tacticDrillsSolved, remote.tacticDrillsSolved),
+    used3DLesson: local.used3DLesson || remote.used3DLesson,
+    warsLost: Math.max(local.warsLost, remote.warsLost),
+    colorsUsed: Array.from(new Set<KingColorId>([...local.colorsUsed, ...remote.colorsUsed])),
+    resolvedEpisodes: Array.from(new Set<string>([...local.resolvedEpisodes, ...remote.resolvedEpisodes])),
+    gold: Math.max(local.gold, remote.gold),
+    stone: Math.max(local.stone, remote.stone),
+    food: Math.max(local.food, remote.food),
+    fixedTownProblems: Array.from(new Set<string>([...local.fixedTownProblems, ...remote.fixedTownProblems])),
+    miniGamesWon: Math.max(local.miniGamesWon, remote.miniGamesWon),
+    historiesRead: Array.from(new Set<string>([...local.historiesRead, ...remote.historiesRead])),
+    flewDragon: local.flewDragon || remote.flewDragon,
+    nonChessSolved: Array.from(new Set<string>([...local.nonChessSolved, ...remote.nonChessSolved])),
+    cavesExplored: Array.from(new Set<string>([...local.cavesExplored, ...remote.cavesExplored])),
+    homecomingsSeen: Array.from(new Set<number>([...local.homecomingsSeen, ...remote.homecomingsSeen])),
+  };
+}
+
+export function loadRealmState(accountKey?: string): RealmSaveState {
   try {
+    if (accountKey) {
+      const normalized = accountKey.toLowerCase().trim();
+      const mapObj = JSON.parse(localStorage.getItem(REALM_STATE_BY_ACCOUNT_KEY) || '{}');
+      if (mapObj && typeof mapObj === 'object' && mapObj[normalized]) {
+        return sanitizeRealmState(mapObj[normalized]);
+      }
+      // One-time safe migration from legacy single-device key so existing player keeps progress
+      const claimed = localStorage.getItem(REALM_LEGACY_CLAIMED_KEY);
+      if (!claimed) {
+        const legacyRaw = JSON.parse(localStorage.getItem(REALM_STATE_KEY) || 'null');
+        if (legacyRaw && typeof legacyRaw === 'object') {
+          const migrated = sanitizeRealmState(legacyRaw);
+          if (!normalized.startsWith('guest_')) {
+            mapObj[normalized] = migrated;
+            localStorage.setItem(REALM_STATE_BY_ACCOUNT_KEY, JSON.stringify(mapObj));
+            localStorage.setItem(REALM_LEGACY_CLAIMED_KEY, normalized);
+          }
+          return migrated;
+        }
+      }
+      return getDefaultRealmState();
+    }
+
+    const raw = JSON.parse(localStorage.getItem(REALM_STATE_KEY) || 'null');
+    if (raw && typeof raw === 'object') {
+      return sanitizeRealmState(raw);
+    }
+  } catch {
+    // ignore
+  }
+  return getDefaultRealmState();
+}
+
+export function saveRealmState(state: RealmSaveState, accountKey?: string): void {
+  try {
+    if (accountKey) {
+      const normalized = accountKey.toLowerCase().trim();
+      const mapObj = JSON.parse(localStorage.getItem(REALM_STATE_BY_ACCOUNT_KEY) || '{}');
+      mapObj[normalized] = state;
+      localStorage.setItem(REALM_STATE_BY_ACCOUNT_KEY, JSON.stringify(mapObj));
+      if (!localStorage.getItem(REALM_LEGACY_CLAIMED_KEY) && !normalized.startsWith('guest_')) {
+        localStorage.setItem(REALM_LEGACY_CLAIMED_KEY, normalized);
+      }
+      return;
+    }
     localStorage.setItem(REALM_STATE_KEY, JSON.stringify(state));
   } catch {
     // ignore

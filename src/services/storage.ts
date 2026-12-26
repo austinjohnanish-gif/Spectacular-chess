@@ -19,7 +19,11 @@ export const STORAGE_KEYS = {
   bannedPlayers: 'spec_v2_4_banned_players',
   storyByAccount: 'spectacular_story_progress_v1',
   storyRealm: 'spectacular_story_realm_v2',
+  storyRealmByAccount: 'spectacular_story_realm_by_account_v1',
+  storyRealmLegacyClaimed: 'spectacular_story_realm_legacy_claimed_v1',
   achievementMeta: 'spectacular_achievements_meta_v1',
+  achievementMetaByAccount: 'spectacular_achievements_meta_by_account_v1',
+  achievementMetaLegacyClaimed: 'spectacular_achievements_meta_legacy_claimed_v1',
 };
 
 export const DEFAULT_PROFILE: PlayerProfile = {
@@ -46,6 +50,24 @@ export function getAccountKey(profile: PlayerProfile): string {
 
 export function sanitizeFirebaseKey(raw: string): string {
   return raw.toLowerCase().trim().replace(/[.#$[\]/]/g, '_').slice(0, 80) || 'guest';
+}
+
+export async function hashPassword(password: string): Promise<string> {
+  const input = `spec_chess_v1:${password}`;
+  if (typeof window !== 'undefined' && window.crypto?.subtle) {
+    const data = new TextEncoder().encode(input);
+    const digest = await window.crypto.subtle.digest('SHA-256', data);
+    return Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+  // Deterministic fallback hash only if SubtleCrypto is unavailable
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return `fb_${(h >>> 0).toString(16)}`;
 }
 
 export function hydrateProfile(): PlayerProfile {
@@ -186,12 +208,12 @@ export function loadStoryProgress(profile: PlayerProfile): number[] {
     const key = getAccountKey(profile);
     const entry = mapObj[key];
     if (Array.isArray(entry)) {
-      return [...new Set(entry.map((n: unknown) => Number(n)).filter((n) => n >= 1 && n <= 18))];
+      return [...new Set(entry.map((n: unknown) => Number(n)).filter((n) => n >= 1 && n <= 60))];
     }
     if (profile.loggedIn && profile.username) {
       const alt = mapObj[profile.username.toLowerCase().trim()];
       if (Array.isArray(alt)) {
-        return [...new Set(alt.map((n: unknown) => Number(n)).filter((n) => n >= 1 && n <= 18))];
+        return [...new Set(alt.map((n: unknown) => Number(n)).filter((n) => n >= 1 && n <= 60))];
       }
     }
   } catch {
@@ -202,7 +224,7 @@ export function loadStoryProgress(profile: PlayerProfile): number[] {
 
 export function saveStoryProgress(profile: PlayerProfile, completedIds: number[]): void {
   try {
-    const cleaned = [...new Set(completedIds.map((n) => Number(n)).filter((n) => n >= 1 && n <= 18))];
+    const cleaned = [...new Set(completedIds.map((n) => Number(n)).filter((n) => n >= 1 && n <= 60))];
     const mapObj = JSON.parse(localStorage.getItem(STORAGE_KEYS.storyByAccount) || '{}');
     mapObj[getAccountKey(profile)] = cleaned;
     localStorage.setItem(STORAGE_KEYS.storyByAccount, JSON.stringify(mapObj));

@@ -44,11 +44,17 @@ import { WatchView } from './components/WatchView';
 import {
   DEFAULT_ACHIEVEMENT_META,
   loadAchievementMeta,
+  mergeAchievementMeta,
+  sanitizeAchievementMeta,
   saveAchievementMeta,
   type AchievementMeta,
 } from './data/achievements';
 import {
+  getDefaultRealmState,
   loadRealmState,
+  mergeRealmStates,
+  sanitizeRealmState,
+  saveRealmState,
   type RealmSaveState,
 } from './data/storyCampaign';
 import { BOT_META, applyBoardThemeToDocument } from './data/themes';
@@ -56,6 +62,8 @@ import { getFirebaseSession } from './services/firebase';
 import {
   DEFAULT_PROFILE,
   clearAllLocalAppData,
+  getAccountKey,
+  hashPassword,
   hydrateProfile,
   isPlayerBanned,
   loadSolvedPuzzles,
@@ -192,9 +200,11 @@ export default function App() {
   const [storyCompletedIds, setStoryCompletedIds] = useState<number[]>(() =>
     loadStoryProgress(hydrateProfile()),
   );
-  const [realmState, setRealmState] = useState<RealmSaveState>(() => loadRealmState());
+  const [realmState, setRealmState] = useState<RealmSaveState>(() =>
+    loadRealmState(getAccountKey(hydrateProfile())),
+  );
   const [achievementMeta, setAchievementMeta] = useState<AchievementMeta>(() =>
-    loadAchievementMeta(),
+    loadAchievementMeta(getAccountKey(hydrateProfile())),
   );
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>(() =>
     syncUserToLeaderboard(hydrateProfile()),
@@ -271,10 +281,12 @@ export default function App() {
   const [pendingPromo, setPendingPromo] = useState<{ from: string; to: string } | null>(null);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
 
-  // Dynamically sync canonical & social preview URLs for any domain (shared URL or custom domain)
+  // Dynamically sync canonical & social preview URLs only on public domains (never overwrite with ais-dev preview URLs)
   useEffect(() => {
+    const host = window.location.hostname;
+    if (host === 'localhost' || host === '127.0.0.1' || host.startsWith('ais-dev-')) return;
     const pageUrl = `${window.location.origin}${window.location.pathname}`;
-    const logoUrl = `${window.location.origin}/assets/aistudio/Spectacular_Chess_Metallic_Emblem_69f9c9c3.png`;
+    const logoUrl = `${window.location.origin}/assets/aistudio/Online_Chess_Chrome_Emblem_ec7161d0.png`;
 
     let canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
     if (!canonical) {
@@ -298,6 +310,17 @@ export default function App() {
     setMeta('property', 'og:image', logoUrl);
     setMeta('name', 'twitter:image', logoUrl);
   }, []);
+
+  // Track virtual page views per tab in GA4 so analytics reflect Story Mode, Puzzles, Play, and Learn usage
+  useEffect(() => {
+    const w = window as Window & { gtag?: (...args: unknown[]) => void };
+    if (typeof w.gtag === 'function') {
+      w.gtag('event', 'page_view', {
+        page_title: `Online Chess – ${activeTab.charAt(0).toUpperCase()}${activeTab.slice(1)}`,
+        page_path: `/${activeTab}`,
+      });
+    }
+  }, [activeTab]);
 
   const toast = useCallback((message: string, type: 'info' | 'success' | 'error' = 'info') => {
     const id = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
@@ -328,11 +351,20 @@ export default function App() {
   }, []);
 
   const pushCloudAccount = useCallback(
-    (prof: PlayerProfile, solved: number[], storyCompleted?: number[]) => {
+    (
+      prof: PlayerProfile,
+      solved: number[],
+      storyCompleted?: number[],
+      realmOverride?: RealmSaveState,
+      metaOverride?: AchievementMeta,
+      passwordHashOverride?: string,
+    ) => {
       if (!prof.loggedIn || prof.isAdmin || !fbRef.current) return;
       const key = sanitizeFirebaseKey(prof.email || prof.username);
       const storyIds = storyCompleted ?? storyCompletedIdsRef.current;
-      set(ref(fbRef.current.db, `playerProfiles/${key}`), {
+      const nextRealm = realmOverride ?? realmStateRef.current;
+      const nextMeta = metaOverride ?? achievementMetaRef.current;
+      const payload: Record<string, unknown> = {
         username: prof.username,
         email: prof.email || '',
         homeroom: prof.homeroom || '',
@@ -345,8 +377,14 @@ export default function App() {
         elo: Number(prof.elo) || 1200,
         solvedIds: [...new Set(solved)],
         storyCompletedIds: [...new Set(storyIds)],
+        realmState: nextRealm,
+        achievementMeta: nextMeta,
         updatedAt: serverTimestamp(),
-      }).catch(() => undefined);
+      };
+      if (passwordHashOverride) {
+        payload.passwordHash = passwordHashOverride;
+      }
+      update(ref(fbRef.current.db, `playerProfiles/${key}`), payload).catch(() => undefined);
     },
     [],
   );
@@ -361,6 +399,11 @@ export default function App() {
   solvedIdsRef.current = solvedIds;
   const storyCompletedIdsRef = useRef(storyCompletedIds);
   storyCompletedIdsRef.current = storyCompletedIds;
+  const realmStateRef = useRef(realmState);
+  realmStateRef.current = realmState;
+  const achievementMetaRef = useRef(achievementMeta);
+  achievementMetaRef.current = achievementMeta;
+  const startupSyncedKeyRef = useRef<string | null>(null);
 
   const persistClubTournaments = useCallback((next: ClubTournament[]) => {
     setClubTournaments(next);
@@ -801,18 +844,93 @@ export default function App() {
     };
   }, [createOnlineMatch, launchArena, sendMpSignal, toast, updateMyPresence]);
 
+  // Pull & merge latest email-keyed progress once Firebase connects for returning signed-in players
+  useEffect(() => {
+    if (!fbReady || !fbRef.current || !profile.loggedIn || profile.isAdmin || !profile.email) return;
+    const acctKey = getAccountKey(profile);
+    if (startupSyncedKeyRef.current === acctKey) return;
+    startupSyncedKeyRef.current = acctKey;
+
+    const fbKey = sanitizeFirebaseKey(profile.email || profile.username);
+    get(ref(fbRef.current.db, `playerProfiles/${fbKey}`))
+      .then((snap) => {
+        const remote = snap.val();
+        if (!remote || typeof remote !== 'object') {
+          pushCloudAccount(
+            profile,
+            solvedIdsRef.current,
+            storyCompletedIdsRef.current,
+            realmStateRef.current,
+            achievementMetaRef.current,
+          );
+          return;
+        }
+        const mergedSolved = [
+          ...new Set([
+            ...solvedIdsRef.current,
+            ...(Array.isArray(remote.solvedIds)
+              ? remote.solvedIds.map(Number).filter((n: number) => n >= 1 && n <= 50)
+              : []),
+          ]),
+        ];
+        const mergedStory = [
+          ...new Set([
+            ...storyCompletedIdsRef.current,
+            ...(Array.isArray(remote.storyCompletedIds)
+              ? remote.storyCompletedIds.map(Number).filter((n: number) => n >= 1 && n <= 60)
+              : []),
+          ]),
+        ];
+        const mergedRealm = remote.realmState
+          ? mergeRealmStates(realmStateRef.current, sanitizeRealmState(remote.realmState))
+          : realmStateRef.current;
+        const mergedMeta = remote.achievementMeta
+          ? mergeAchievementMeta(achievementMetaRef.current, sanitizeAchievementMeta(remote.achievementMeta))
+          : achievementMetaRef.current;
+
+        const synced: PlayerProfile = {
+          ...profile,
+          elo: typeof remote.elo === 'number' ? Math.max(profile.elo, remote.elo) : profile.elo,
+          homeroom: typeof remote.homeroom === 'string' && remote.homeroom ? remote.homeroom : profile.homeroom,
+          avatar: typeof remote.avatar === 'string' && remote.avatar ? remote.avatar : profile.avatar,
+          theme: typeof remote.theme === 'string' && remote.theme ? remote.theme : profile.theme,
+          pieceStyle: typeof remote.pieceStyle === 'string' && remote.pieceStyle ? remote.pieceStyle : profile.pieceStyle,
+          legalDots: typeof remote.legalDots === 'boolean' ? remote.legalDots : profile.legalDots,
+          soundFx: typeof remote.soundFx === 'boolean' ? remote.soundFx : profile.soundFx,
+          premoves: typeof remote.premoves === 'boolean' ? remote.premoves : profile.premoves,
+        };
+        const syncedKey = getAccountKey(synced);
+        setProfile(synced);
+        persistProfile(synced);
+        applyBoardThemeToDocument(synced.theme);
+        setSolvedIds(mergedSolved);
+        saveSolvedPuzzles(synced, mergedSolved);
+        setStoryCompletedIds(mergedStory);
+        saveStoryProgress(synced, mergedStory);
+        setRealmState(mergedRealm);
+        saveRealmState(mergedRealm, syncedKey);
+        setAchievementMeta(mergedMeta);
+        saveAchievementMeta(mergedMeta, syncedKey);
+        setLeaderboard(syncUserToLeaderboard(synced));
+      })
+      .catch(() => undefined);
+  }, [fbReady, profile, pushCloudAccount]);
+
   useEffect(() => {
     if (fbReady) updateMyPresence().catch(() => undefined);
+    const acctKey = getAccountKey(profile);
     if (activeTab === 'learn' && !achievementMeta.visitedLearn) {
       const next = { ...achievementMeta, visitedLearn: true };
       setAchievementMeta(next);
-      saveAchievementMeta(next);
+      saveAchievementMeta(next, acctKey);
+      pushCloudAccount(profile, solvedIdsRef.current, storyCompletedIdsRef.current, realmStateRef.current, next);
     } else if (activeTab === 'watch' && !achievementMeta.watchedGame) {
       const next = { ...achievementMeta, watchedGame: true };
       setAchievementMeta(next);
-      saveAchievementMeta(next);
+      saveAchievementMeta(next, acctKey);
+      pushCloudAccount(profile, solvedIdsRef.current, storyCompletedIdsRef.current, realmStateRef.current, next);
     }
-  }, [activeTab, achievementMeta, fbReady, updateMyPresence]);
+  }, [activeTab, achievementMeta, fbReady, profile, pushCloudAccount, updateMyPresence]);
 
   const roomUnsubRef = useRef<(() => void) | null>(null);
   const watchPartyRoom = useCallback(
@@ -1475,30 +1593,50 @@ export default function App() {
     }
   };
 
-  // Account & Profile handlers
-  const handleAuth = (
+  // Account & Profile handlers (keyed by email so puzzles, Story Mode, and achievements sync everywhere)
+  const handleAuth = async (
     mode: 'login' | 'signup',
     rawName: string,
     rawEmail: string,
     rawPassword: string,
-  ): boolean => {
+  ): Promise<boolean> => {
     const nameInput = rawName.trim();
     const emailInput = rawEmail.trim().toLowerCase();
     const passInput = rawPassword.trim();
-    if (!nameInput || !passInput) {
-      toast('Please enter your name/email and password.', 'error');
-      return false;
+    const identifier = emailInput || nameInput.toLowerCase();
+
+    if (mode === 'signup') {
+      if (!nameInput || !emailInput || !passInput) {
+        toast('Please enter your username, email, and password.', 'error');
+        return false;
+      }
+      if (!emailInput.includes('@') || !emailInput.includes('.')) {
+        toast('Please enter a valid email address.', 'error');
+        return false;
+      }
+    } else {
+      if (!identifier || !passInput) {
+        toast('Please enter your email and password.', 'error');
+        return false;
+      }
     }
-    if (isInappropriateText(nameInput)) {
+
+    if (nameInput && isInappropriateText(nameInput)) {
       toast('Please choose an appropriate display name.', 'error');
       return false;
     }
-    if (isPlayerBanned(nameInput, bannedPlayers)) {
+    if (isPlayerBanned(identifier, bannedPlayers) || (nameInput && isPlayerBanned(nameInput, bannedPlayers))) {
       toast('This account has been banned by Staff.', 'error');
       return false;
     }
 
-    if (nameInput.toLowerCase() === 'austin anish' && passInput === ADMIN_PIN) {
+    // Preserve Admin sign-in by email or admin name
+    if (
+      (identifier === 'austin anish' ||
+        identifier === 'austinanish2013@gmail.com' ||
+        nameInput.toLowerCase() === 'austin anish') &&
+      passInput === ADMIN_PIN
+    ) {
       const next: PlayerProfile = {
         ...profile,
         username: 'Austin Anish',
@@ -1508,37 +1646,49 @@ export default function App() {
         isAdmin: true,
         loggedIn: true,
       };
+      const nextKey = getAccountKey(next);
       setProfile(next);
       persistProfile(next);
       setSolvedIds(loadSolvedPuzzles(next));
       setStoryCompletedIds(loadStoryProgress(next));
+      setRealmState(loadRealmState(nextKey));
+      setAchievementMeta(loadAchievementMeta(nextKey));
       setLeaderboard(syncUserToLeaderboard(next));
       setActiveTab('lobby');
       toast('Admin signed in', 'success');
       return true;
     }
 
+    const passHash = await hashPassword(passInput);
     const accounts = readLocalAccounts();
+
     if (mode === 'signup') {
       if (isAdminUserName(nameInput)) {
         toast('That name is reserved.', 'error');
         return false;
       }
-      if (!emailInput) {
-        toast('Please enter your email address to sign up.', 'error');
-        return false;
-      }
-      if (isPlayerBanned(emailInput, bannedPlayers)) {
-        toast('This account has been banned by Staff.', 'error');
-        return false;
-      }
       if (
         accounts.some(
-          (a) => a.email === emailInput || a.username.toLowerCase() === nameInput.toLowerCase(),
+          (a) =>
+            a.email.toLowerCase() === emailInput ||
+            a.username.toLowerCase() === nameInput.toLowerCase(),
         )
       ) {
-        toast('That account already exists. Try Log In.', 'error');
+        toast('That account already exists. Try Log In with your email.', 'error');
         return false;
+      }
+      if (fbRef.current) {
+        try {
+          const checkSnap = await get(
+            ref(fbRef.current.db, `playerProfiles/${sanitizeFirebaseKey(emailInput)}`),
+          );
+          if (checkSnap.exists()) {
+            toast('An account with this email already exists. Try Log In.', 'error');
+            return false;
+          }
+        } catch {
+          // Continue with local signup if offline
+        }
       }
       accounts.push({
         username: nameInput,
@@ -1556,46 +1706,156 @@ export default function App() {
         elo: 1200,
         loggedIn: true,
       };
+      const nextKey = getAccountKey(next);
       const nextSolved = loadSolvedPuzzles(next);
       const nextStory = loadStoryProgress(next);
+      const nextRealm = loadRealmState(nextKey);
+      const nextMeta = loadAchievementMeta(nextKey);
+      startupSyncedKeyRef.current = nextKey;
       setProfile(next);
       persistProfile(next);
       setSolvedIds(nextSolved);
       setStoryCompletedIds(nextStory);
-      pushCloudAccount(next, nextSolved, nextStory);
+      setRealmState(nextRealm);
+      setAchievementMeta(nextMeta);
+      pushCloudAccount(next, nextSolved, nextStory, nextRealm, nextMeta, passHash);
       setLeaderboard(syncUserToLeaderboard(next));
-      toast(`Welcome, ${nameInput}! Progress will stay saved.`, 'success');
+      toast(`Welcome, ${nameInput}! Puzzles, Story Mode & achievements are linked to ${emailInput}.`, 'success');
       return true;
     }
 
-    const match = accounts.find(
+    // Log In flow: match local account first, then fall back to Firebase RTDB lookup by email for cross-device recovery
+    const localMatch = accounts.find(
       (a) =>
-        (a.username.toLowerCase() === nameInput.toLowerCase() ||
-          a.email === nameInput.toLowerCase()) &&
-        a.password === passInput,
+        a.email.toLowerCase() === identifier ||
+        a.username.toLowerCase() === identifier,
     );
-    if (!match) {
-      toast('Account not found or password incorrect.', 'error');
+
+    if (localMatch && localMatch.password !== passInput) {
+      toast('Incorrect password for this email.', 'error');
       return false;
     }
-    if (isPlayerBanned(match.username, bannedPlayers) || isPlayerBanned(match.email, bannedPlayers)) {
+
+    if (!localMatch) {
+      if (!fbRef.current) {
+        toast('Account not found on this device. Connect online to sync by email.', 'error');
+        return false;
+      }
+      try {
+        const key = sanitizeFirebaseKey(identifier);
+        const snap = await get(ref(fbRef.current.db, `playerProfiles/${key}`));
+        const remote = snap.val();
+        if (!remote || typeof remote !== 'object') {
+          toast('No account found for that email. Try Sign Up first.', 'error');
+          return false;
+        }
+        if (remote.passwordHash && remote.passwordHash !== passHash) {
+          toast('Incorrect password for this email.', 'error');
+          return false;
+        }
+        const remoteEmail = (typeof remote.email === 'string' && remote.email ? remote.email : identifier).toLowerCase();
+        const remoteUsername = typeof remote.username === 'string' && remote.username ? remote.username : remoteEmail.split('@')[0];
+        if (isPlayerBanned(remoteUsername, bannedPlayers) || isPlayerBanned(remoteEmail, bannedPlayers)) {
+          toast('This account has been banned by Staff.', 'error');
+          return false;
+        }
+        const remoteElo = typeof remote.elo === 'number' ? remote.elo : 1200;
+        const recovered: PlayerProfile = {
+          ...profile,
+          username: remoteUsername,
+          email: remoteEmail,
+          homeroom: typeof remote.homeroom === 'string' ? remote.homeroom : '',
+          avatar: typeof remote.avatar === 'string' ? remote.avatar : profile.avatar,
+          theme: typeof remote.theme === 'string' ? remote.theme : profile.theme,
+          pieceStyle: typeof remote.pieceStyle === 'string' ? remote.pieceStyle : profile.pieceStyle,
+          legalDots: typeof remote.legalDots === 'boolean' ? remote.legalDots : profile.legalDots,
+          soundFx: typeof remote.soundFx === 'boolean' ? remote.soundFx : profile.soundFx,
+          premoves: typeof remote.premoves === 'boolean' ? remote.premoves : profile.premoves,
+          isAdmin: false,
+          elo: remoteElo,
+          loggedIn: true,
+        };
+        const recoveredKey = getAccountKey(recovered);
+        const recoveredSolved: number[] = Array.isArray(remote.solvedIds)
+          ? Array.from(
+              new Set<number>(
+                remote.solvedIds.map(Number).filter((n: number) => n >= 1 && n <= 50),
+              ),
+            )
+          : loadSolvedPuzzles(recovered);
+        const recoveredStory: number[] = Array.isArray(remote.storyCompletedIds)
+          ? Array.from(
+              new Set<number>(
+                remote.storyCompletedIds.map(Number).filter((n: number) => n >= 1 && n <= 60),
+              ),
+            )
+          : loadStoryProgress(recovered);
+        const recoveredRealm = remote.realmState
+          ? sanitizeRealmState(remote.realmState)
+          : loadRealmState(recoveredKey);
+        const recoveredMeta = remote.achievementMeta
+          ? sanitizeAchievementMeta(remote.achievementMeta)
+          : loadAchievementMeta(recoveredKey);
+
+        // Cache locally so offline sign-ins keep working on this browser
+        accounts.push({
+          username: remoteUsername,
+          email: remoteEmail,
+          password: passInput,
+          isAdmin: false,
+          elo: remoteElo,
+        });
+        writeLocalAccounts(accounts);
+
+        startupSyncedKeyRef.current = recoveredKey;
+        setProfile(recovered);
+        persistProfile(recovered);
+        applyBoardThemeToDocument(recovered.theme);
+        setSolvedIds(recoveredSolved);
+        saveSolvedPuzzles(recovered, recoveredSolved);
+        setStoryCompletedIds(recoveredStory);
+        saveStoryProgress(recovered, recoveredStory);
+        setRealmState(recoveredRealm);
+        saveRealmState(recoveredRealm, recoveredKey);
+        setAchievementMeta(recoveredMeta);
+        saveAchievementMeta(recoveredMeta, recoveredKey);
+        setLeaderboard(syncUserToLeaderboard(recovered));
+        if (!remote.passwordHash) {
+          pushCloudAccount(recovered, recoveredSolved, recoveredStory, recoveredRealm, recoveredMeta, passHash);
+        }
+        toast(`Welcome back, ${remoteUsername}! Restored puzzles, Story Mode & achievements.`, 'success');
+        return true;
+      } catch {
+        toast('Could not reach cloud save. Please check your connection and try again.', 'error');
+        return false;
+      }
+    }
+
+    if (isPlayerBanned(localMatch.username, bannedPlayers) || isPlayerBanned(localMatch.email, bannedPlayers)) {
       toast('This account has been banned by Staff.', 'error');
       return false;
     }
+
     const next: PlayerProfile = {
       ...profile,
-      username: match.username,
-      email: match.email,
-      isAdmin: Boolean(match.isAdmin),
-      elo: typeof match.elo === 'number' ? match.elo : 1200,
+      username: localMatch.username,
+      email: localMatch.email.toLowerCase(),
+      isAdmin: Boolean(localMatch.isAdmin),
+      elo: typeof localMatch.elo === 'number' ? localMatch.elo : 1200,
       loggedIn: true,
     };
+    const nextKey = getAccountKey(next);
     const localSolved = loadSolvedPuzzles(next);
     const localStory = loadStoryProgress(next);
+    const localRealm = loadRealmState(nextKey);
+    const localMeta = loadAchievementMeta(nextKey);
+    startupSyncedKeyRef.current = nextKey;
     setProfile(next);
     persistProfile(next);
     setSolvedIds(localSolved);
     setStoryCompletedIds(localStory);
+    setRealmState(localRealm);
+    setAchievementMeta(localMeta);
     setLeaderboard(syncUserToLeaderboard(next));
 
     if (fbRef.current && !next.isAdmin) {
@@ -1604,7 +1864,7 @@ export default function App() {
         .then((snap) => {
           const remote = snap.val();
           if (!remote) {
-            pushCloudAccount(next, localSolved, localStory);
+            pushCloudAccount(next, localSolved, localStory, localRealm, localMeta, passHash);
             return;
           }
           const mergedSolved = [
@@ -1619,22 +1879,29 @@ export default function App() {
             ...new Set([
               ...localStory,
               ...(Array.isArray(remote.storyCompletedIds)
-                ? remote.storyCompletedIds.map(Number).filter((n: number) => n >= 1 && n <= 18)
+                ? remote.storyCompletedIds.map(Number).filter((n: number) => n >= 1 && n <= 60)
                 : []),
             ]),
           ];
-          const cloudElo = typeof remote.elo === 'number' ? remote.elo : next.elo;
+          const mergedRealm = remote.realmState
+            ? mergeRealmStates(localRealm, sanitizeRealmState(remote.realmState))
+            : localRealm;
+          const mergedMeta = remote.achievementMeta
+            ? mergeAchievementMeta(localMeta, sanitizeAchievementMeta(remote.achievementMeta))
+            : localMeta;
+          const cloudElo = typeof remote.elo === 'number' ? Math.max(next.elo, remote.elo) : next.elo;
           const synced: PlayerProfile = {
             ...next,
             elo: cloudElo,
-            homeroom: typeof remote.homeroom === 'string' ? remote.homeroom : next.homeroom,
-            avatar: typeof remote.avatar === 'string' ? remote.avatar : next.avatar,
-            theme: typeof remote.theme === 'string' ? remote.theme : next.theme,
-            pieceStyle: typeof remote.pieceStyle === 'string' ? remote.pieceStyle : next.pieceStyle,
+            homeroom: typeof remote.homeroom === 'string' && remote.homeroom ? remote.homeroom : next.homeroom,
+            avatar: typeof remote.avatar === 'string' && remote.avatar ? remote.avatar : next.avatar,
+            theme: typeof remote.theme === 'string' && remote.theme ? remote.theme : next.theme,
+            pieceStyle: typeof remote.pieceStyle === 'string' && remote.pieceStyle ? remote.pieceStyle : next.pieceStyle,
             legalDots: typeof remote.legalDots === 'boolean' ? remote.legalDots : next.legalDots,
             soundFx: typeof remote.soundFx === 'boolean' ? remote.soundFx : next.soundFx,
             premoves: typeof remote.premoves === 'boolean' ? remote.premoves : next.premoves,
           };
+          const syncedKey = getAccountKey(synced);
           setProfile(synced);
           persistProfile(synced);
           applyBoardThemeToDocument(synced.theme);
@@ -1642,16 +1909,29 @@ export default function App() {
           saveSolvedPuzzles(synced, mergedSolved);
           setStoryCompletedIds(mergedStory);
           saveStoryProgress(synced, mergedStory);
+          setRealmState(mergedRealm);
+          saveRealmState(mergedRealm, syncedKey);
+          setAchievementMeta(mergedMeta);
+          saveAchievementMeta(mergedMeta, syncedKey);
           setLeaderboard(syncUserToLeaderboard(synced));
+          pushCloudAccount(
+            synced,
+            mergedSolved,
+            mergedStory,
+            mergedRealm,
+            mergedMeta,
+            remote.passwordHash ? undefined : passHash,
+          );
         })
         .catch(() => undefined);
     }
 
-    toast(`Signed in as ${match.username} (${next.elo} Elo).`, 'success');
+    toast(`Signed in as ${localMatch.username} (${next.elo} Elo).`, 'success');
     return true;
   };
 
   const handleLogout = () => {
+    startupSyncedKeyRef.current = null;
     const next: PlayerProfile = {
       ...profile,
       loggedIn: false,
@@ -1662,11 +1942,14 @@ export default function App() {
       avatar: '♞',
       elo: 1200,
     };
+    const guestKey = getAccountKey(next);
     setProfile(next);
     persistProfile(next);
     setSolvedIds(loadSolvedPuzzles(next));
     setStoryCompletedIds(loadStoryProgress(next));
-    toast('Signed out. Your saved rating and puzzles stay linked to your account.', 'info');
+    setRealmState(loadRealmState(guestKey));
+    setAchievementMeta(loadAchievementMeta(guestKey));
+    toast('Signed out. Your puzzles, Story Mode & achievements stay linked to your email.', 'info');
   };
 
   const handleSaveProfile = (updates: {
@@ -1762,12 +2045,12 @@ export default function App() {
             className="font-royal text-xl font-bold tracking-tight text-white whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-2.5"
           >
             <img
-              src="/assets/aistudio/Spectacular_Chess_Metallic_Emblem_69f9c9c3.png"
-              alt="Spectacular Chess logo"
+              src="/assets/aistudio/Online_Chess_Chrome_Emblem_ec7161d0.png"
+              alt="Online Chess logo"
               className="w-10 h-10 object-contain mix-blend-screen shrink-0"
             />
             <span className="flex items-center gap-1.5">
-              <span>Spectacular</span>
+              <span>Online</span>
               <span className="text-[#c9a45c]">Chess</span>
             </span>
           </button>
@@ -1825,7 +2108,7 @@ export default function App() {
           {/* Sidebar */}
           <aside className="lg:sticky lg:top-20 rounded-3xl border border-[#24303d] bg-[#11161c] p-4 flex flex-col gap-3">
             <div className="hidden lg:block pb-3 border-b border-[#24303d]">
-              <div className="font-royal font-bold text-[#e6cd8d] text-sm">Spectacular Club</div>
+              <div className="font-royal font-bold text-[#e6cd8d] text-sm">Online Chess Club</div>
               <div className="text-xs text-slate-400 mt-0.5">Classic Chess</div>
             </div>
 
@@ -1900,6 +2183,8 @@ export default function App() {
 
             {activeTab === 'story' && (
               <StoryView
+                key={getAccountKey(profile)}
+                accountKey={getAccountKey(profile)}
                 completedIds={storyCompletedIds}
                 isAdmin={Boolean(profile.isAdmin)}
                 pieceStyleId={effectivePieceStyle}
@@ -1910,12 +2195,16 @@ export default function App() {
                     if (prev.includes(missionId)) return prev;
                     const next = [...prev, missionId];
                     saveStoryProgress(profile, next);
-                    pushCloudAccount(profile, solvedIdsRef.current, next);
+                    pushCloudAccount(profile, solvedIdsRef.current, next, realmStateRef.current, achievementMetaRef.current);
                     return next;
                   });
                 }}
                 onRealmProgressChange={(next) => {
                   setRealmState(next);
+                }}
+                onRealmSave={(next) => {
+                  setRealmState(next);
+                  pushCloudAccount(profile, solvedIdsRef.current, storyCompletedIdsRef.current, next, achievementMetaRef.current);
                 }}
                 onToast={toast}
               />
@@ -2226,7 +2515,7 @@ export default function App() {
       </main>
 
       <footer className="bg-[#090c0f] border-t border-[#24303d] py-5 px-4 text-center text-xs text-slate-400">
-        <span className="font-royal font-semibold text-[#e6cd8d] text-sm">Spectacular Chess</span>
+        <span className="font-royal font-semibold text-[#e6cd8d] text-sm">Online Chess</span>
         <span className="mx-2 text-slate-600">·</span>
         <span>Classic Online Chess Club</span>
       </footer>
@@ -2256,7 +2545,7 @@ export default function App() {
           setProfile({ ...DEFAULT_PROFILE });
           setSolvedIds([]);
           setStoryCompletedIds([]);
-          setRealmState(loadRealmState());
+          setRealmState(getDefaultRealmState());
           setAchievementMeta({ ...DEFAULT_ACHIEVEMENT_META });
           setLeaderboard([]);
           setTournaments([]);

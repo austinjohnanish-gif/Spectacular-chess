@@ -96,7 +96,7 @@ export function StaffView({
         <div>
           <p className="text-xs font-semibold text-[#6ee7b7]">Staff Access Active</p>
           <h2 className="font-royal text-2xl font-bold text-white mt-0.5">
-            Spectacular Chess Staff Panel
+            Online Chess Staff Panel
           </h2>
         </div>
         <button

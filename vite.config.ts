@@ -24,10 +24,10 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: 'Spectacular Chess Club',
-          short_name: 'Spectacular',
+          name: 'Online Chess',
+          short_name: 'Online Chess',
           description:
-            'Play online chess with premoves, run custom tournaments, solve 50 classic mate-in-one puzzles, and learn with 4 voiced coaches.',
+            'Play free chess online against friends or bots, solve 50 checkmate puzzles, explore a 3D chess story adventure, and learn with 4 voiced coaches.',
           theme_color: '#090c0f',
           background_color: '#090c0f',
           display: 'standalone',
